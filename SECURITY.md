@@ -1,5 +1,17 @@
 # Security notes - Hunt Console
 
+## 1.2.3 (2026-12-01): weekly review
+
+Scope: the 1.2.2 tree; focus on the connector query guard, the SQL-like backends and the CLI output path. The finding was reproduced on 1.2.2 with a script and its regression test fails on 1.2.2.
+
+| ID | Severity | Where | Problem (reproduction on 1.2.2) | Fix |
+|----|----------|-------|------|-----|
+| VULN-18 | Low-Medium | `connectors/query_guard.py` | `enforce_kql_scope` only checked the first table and a word deny-list. `SigninLogs \| where X in (AuditLogs \| project Y)`, `... in (AuditLogs)` and `... in (workspace("o").AuditLogs \| project Y)` were all ACCEPTED. KQL `in` takes a tabular expression (Microsoft docs), so an allow-listed query could read non-allow-listed tables or other workspaces. Only guard acceptance was tested; no live tenant. Not reachable from generated queries (their values are sanitised); relevant to any caller that passes its own query text to `run_query`. | Arguments of `in`, `!in`, `in~`, `has_any`, `has_all` must be literals only; `workspace`, `app`, `resource`, `adx`, `arg` added to the forbidden words. |
+
+Not covered this week: the LogScale guard was not re-attacked for equivalent subquery forms, bandit and pip-audit could not be installed (no package index), advisory research read search-result listings only (no new advisory for `requests`/`msal` confirmed; cisa.gov not fetched), Windows installer and Docker image not run, no live-tenant test.
+
+---
+
 ## 1.2.2 (2026-11-24): weekly review
 
 Scope: the 1.2.1 source tree, with extra attention to areas the 2026-11-17 review did not reach in depth: the PCAP decoder, `mcp_server/` (jobs, protocol, sandbox, paths, audit), the manual-input parsers, the KEV loader and the URL fetcher. Each finding was reproduced with a script on the 1.2.1 code before it was fixed, and each regression test in `tests/test_security_regressions.py` was run on the 1.2.1 code and fails there.

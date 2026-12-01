@@ -297,3 +297,20 @@ if __name__ == "__main__":
             except Exception as exc:  # noqa: BLE001
                 failed += 1; print("FAIL", name, type(exc).__name__, exc)
     sys.exit(1 if failed else 0)
+
+
+def test_vuln18_kql_guard_rejects_tabular_operand_in_set_operators():
+    """VULN-18: `in (<tabular expr>)` and workspace()/adx()/app() sources read other tables."""
+    tables = {"SigninLogs", "SecurityAlert"}
+    bad = [
+        'SigninLogs | where X in (AuditLogs | project Y)',
+        'SigninLogs | where X in (AuditLogs)',
+        'SigninLogs | where X !in (SecurityEvent | project Y)',
+        'SigninLogs | where X in (workspace("o").AuditLogs | project Y)',
+        'SigninLogs | where X in (adx("https://c.r.kusto.windows.net/db").T | project Y)',
+        'SigninLogs | where X has_any (AuditLogs | project Y)',
+    ]
+    for q in bad:
+        assert _raises(lambda q=q: enforce_kql_scope(q, tables), ConnectorQueryScopeError), q
+    enforce_kql_scope('SigninLogs | where X in ("a", "b") and N !in (1, 2.5, -3) | take 5', tables)
+    enforce_kql_scope('SigninLogs | where X has_any ("a", "b")', tables)

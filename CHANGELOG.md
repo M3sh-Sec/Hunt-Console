@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3 - 2026-12-01
+Security release (weekly review). See SECURITY.md, "1.2.3".
+- Fixed VULN-18: the connector KQL guard accepted a tabular operand in `in (...)`/`has_any (...)` and `workspace()`/`adx()`/`app()`/`resource()`/`arg()` sources, which could read other tables or workspaces. Set-operator arguments must now be literals only.
+- Added a regression test. No behaviour change for generated queries.
+
 ## 1.2.2 - 2026-11-24
 Security release (weekly review). See SECURITY.md, "1.2.2".
 - Fixed VULN-14: IOC extraction checked "is this domain inside a URL" against every URL (quadratic; 104 KB of URLs took 1.6 s, 5 MB hours).
