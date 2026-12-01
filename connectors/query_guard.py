@@ -22,7 +22,13 @@ _KQL_FORBIDDEN_WORDS = {
     "database", "cluster", "materialize", "invoke", "let", "datatable", "print",
     "range", "set", "declare", "restrict", "macro", "toscalar", "table", "external_table",
     "ingestion", "ingest", "plugin", "parse_json_external", "http_request", "http_request_post",
+    # cross-workspace / cross-cluster / Resource Graph sources (usable as a tabular operand)
+    "workspace", "app", "resource", "adx", "arg",
 }
+# Set-membership operators accept a TABULAR expression on the right, so `in (OtherTable | ...)`
+# reads other tables. Their argument list must therefore be literals only.
+_KQL_SET_OPS = re.compile(r"(?<![A-Za-z0-9_])(?:!?in~?|has_any|has_all)\s*\(", re.IGNORECASE)
+_KQL_LITERAL_LIST = re.compile(r'^[\s,]*(?:(?:""|-?\d+(?:\.\d+)?)[\s,]*)*$')
 _LQL_FORBIDDEN_WORDS = {
     "join", "selfjoin", "selfjoinfilter", "defineTable".lower(), "readfile", "createevents",
     "repo", "view", "writejson", "ingest", "lookup", "hash_index",
@@ -131,6 +137,10 @@ def enforce_kql_scope(query: str, allowed_tables: set[str]) -> None:
     bad = words & _KQL_FORBIDDEN_WORDS
     if bad:
         raise ConnectorQueryScopeError(f"query uses a disallowed KQL construct: {sorted(bad)}")
+    for m in _KQL_SET_OPS.finditer(body):
+        end = body.find(")", m.end())
+        if end < 0 or not _KQL_LITERAL_LIST.match(body[m.end():end]):
+            raise ConnectorQueryScopeError("in()/has_any()/has_all() accept only literal values")
     # any other capitalised identifier that is a known-table shape but not allow-listed
     # (e.g. 'AuditLogs' after a pipe) is only legal as a column name; block bare '*' sources.
     if re.search(r"\(\s*\*\s*\)|^\s*\*", body):
