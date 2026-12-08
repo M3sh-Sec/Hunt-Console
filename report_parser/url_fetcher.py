@@ -23,7 +23,9 @@ ALLOWED_CONTENT_TYPES = {
     "text/html", "text/plain", "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
-REQUEST_TIMEOUT_SECONDS = 15
+REQUEST_TIMEOUT_SECONDS = 15            # per socket operation
+TOTAL_DOWNLOAD_DEADLINE_SECONDS = 120   # whole response body; stops a one-byte-per-timeout drip
+_READ_CHUNK = 64 * 1024
 
 ResolverFn = Callable[[str], list[str]]  # hostname -> list of IP address strings
 
@@ -157,7 +159,20 @@ def fetch_report_url(url: str, *, resolver: Optional[ResolverFn] = None) -> byte
         if content_type and content_type not in ALLOWED_CONTENT_TYPES:
             raise UnsafeUrlError(f"unexpected content-type '{content_type}' — refusing to ingest")
 
-        chunk = resp.read(MAX_REPORT_DOWNLOAD_BYTES + 1)
-        if len(chunk) > MAX_REPORT_DOWNLOAD_BYTES:
-            raise UnsafeUrlError(f"response exceeds max allowed size ({MAX_REPORT_DOWNLOAD_BYTES} bytes)")
-        return chunk
+        import time
+
+        deadline = time.monotonic() + TOTAL_DOWNLOAD_DEADLINE_SECONDS
+        parts: list[bytes] = []
+        total = 0
+        while True:
+            if time.monotonic() > deadline:
+                raise UnsafeUrlError(f"download took longer than {TOTAL_DOWNLOAD_DEADLINE_SECONDS} s — aborted")
+            # read1: return what has arrived (up to the chunk size) instead of waiting for a full chunk
+            chunk = resp.read1(_READ_CHUNK) if hasattr(resp, "read1") else resp.read(_READ_CHUNK)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_REPORT_DOWNLOAD_BYTES:
+                raise UnsafeUrlError(f"response exceeds max allowed size ({MAX_REPORT_DOWNLOAD_BYTES} bytes)")
+            parts.append(chunk)
+        return b"".join(parts)

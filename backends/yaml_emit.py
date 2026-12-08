@@ -13,16 +13,27 @@ containing `: `, or matching YAML's boolean/null keywords).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
+# Characters a YAML double-quoted scalar must not carry raw: C0/C1 controls and DEL make the
+# document unparseable (YAML forbids them), CR/NEL/LS/PS are folded into spaces by the parser
+# (the value silently changes), and a BOM is only legal at the start of a stream.
+_MUST_ESCAPE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
+
+
+def _escape_char(m: "re.Match[str]") -> str:
+    o = ord(m.group(0))
+    if m.group(0) == "\n":
+        return "\\n"
+    if m.group(0) == "\t":
+        return "\\t"
+    return f"\\x{o:02x}" if o <= 0xFF else f"\\u{o:04x}"
+
+
 def _quote_string(s: str) -> str:
-    escaped = (
-        s.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-        .replace("\t", "\\t")
-    )
+    escaped = _MUST_ESCAPE.sub(_escape_char, s.replace("\\", "\\\\").replace('"', '\\"'))
     return f'"{escaped}"'
 
 

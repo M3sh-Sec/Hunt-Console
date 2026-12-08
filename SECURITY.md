@@ -1,5 +1,22 @@
 # Security notes - Hunt Console
 
+## 1.2.4 (2026-12-08): weekly review
+
+Scope: the 1.2.3 tree; focus on the areas last week listed as not covered: the LogScale guard, graph/tabular forms in the KQL guard, control characters in Sigma output, the URL fetcher's download time, plus a lighter pass over MCP path confinement, the GUI storage/sinks and the Linux installer. Each finding was reproduced with a script on 1.2.3 before it was fixed, and each new regression test fails on 1.2.3 and passes on 1.2.4.
+
+| ID | Severity | Where | Problem (reproduction on 1.2.3) | Fix |
+|----|----------|-------|------|-----|
+| VULN-19 | Low-Medium | `connectors/query_guard.py` | `SigninLogs \| make-graph UserId --> AppId with AuditLogs on Id \| graph-match (a)-->(b) project a` and `... \| graph("PersistedGraph")` were ACCEPTED. Microsoft Learn documents the `with` node sources as "tabular expressions" and `graph()` as referencing "a persisted graph entity", both applicable to Azure Monitor and Microsoft Sentinel. Guard acceptance only; no live tenant. Relevant to callers that pass their own query text to `run_query`; generated queries never use graph operators. | `graph` added to the forbidden words (covers `make-graph`, `graph-match`, `graph-to-table`, `graph-shortest-paths`, `graph-mark-components`, `graph()`). |
+| VULN-20 | Low-Medium | `connectors/query_guard.py` | `match(file="secrets.csv", field=UserName, strict=false)`, `correlate(...)`, `$myq()` and `$"other saved"()` were ACCEPTED by `enforce_lql_scope`. `lookup()` was already blocked; the LogScale docs describe `match()` as reading lookup files (from 1.218 also from another view the user can read) and saved searches as callable with `$"NAME"()`, so a saved search could hide `readFile`/`join` from the guard. Guard acceptance only; no live tenant. No generator emits LogScale queries. | `match` and `correlate` forbidden; `$name(` / `$"name"(` outside strings rejected (a `$` regex anchor is still allowed). |
+| VULN-21 | Low | `backends/yaml_emit.py` | An IR title with NUL or ESC produced Sigma YAML that PyYAML refuses ("unacceptable character #x0000"); CR and NEL were folded to spaces by the parser, so the parsed title differed from the source. No structural breakout (strings stay double-quoted). Reachable from untrusted report/alert titles through the CLI; the MCP output path already replaced control characters. Raw ESC in an output file can also drive a terminal when the file is printed. | All C0/C1 controls, DEL, U+2028/2029 and U+FEFF are emitted as YAML escapes; values round-trip exactly. |
+| VULN-22 | Low | `report_parser/url_fetcher.py` | With the per-read timeout scaled to 1 s, a local TLS server sending one byte every 0.5 s kept `fetch_report_url` downloading after 12 s (the per-read timeout never fires; with the real 15 s timeout and the 50 MiB cap this is effectively unbounded). CLI `report --url` only; the MCP server does not fetch URLs. Last week this was listed as unconfirmed. | Body read in chunks with a 120 s total deadline (`TOTAL_DOWNLOAD_DEADLINE_SECONDS`). |
+
+Reviewed with no issue found: MCP path confinement (`mcp_server/paths.py`: realpath + per-component `O_NOFOLLOW` open, hidden and hard-linked files refused), MCP output cleaning (control and invisible characters replaced, which is why VULN-21 did not reach MCP clients), GUI (no `innerHTML`/`eval`/`dangerouslySetInnerHTML`, every `window.storage` call passes `shared=false`, one key per hunt), Linux installer (offline wheel install with `--no-index --no-deps`, `mktemp -d` work dir removed on exit).
+
+Not covered this week: KQL stored functions and LogScale user parameters inside allowed tables are not resolved by the guard (keep the service principal on least-privilege read roles; the guard is a second layer); when `HTTPS_PROXY` is set, the pinned HTTPS handler in the URL fetcher connects to the proxy host directly instead of tunnelling (observed in testing; the security effect was not determined, so this is listed as unconfirmed); `bandit` and `pip-audit` could not be installed (no package index); Windows installer and Docker image not run; no live-tenant test.
+
+---
+
 ## 1.2.3 (2026-12-01): weekly review
 
 Scope: the 1.2.2 tree; focus on the connector query guard, the SQL-like backends and the CLI output path. The finding was reproduced on 1.2.2 with a script and its regression test fails on 1.2.2.

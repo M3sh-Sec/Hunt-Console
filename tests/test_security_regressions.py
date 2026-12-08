@@ -314,3 +314,93 @@ def test_vuln18_kql_guard_rejects_tabular_operand_in_set_operators():
         assert _raises(lambda q=q: enforce_kql_scope(q, tables), ConnectorQueryScopeError), q
     enforce_kql_scope('SigninLogs | where X in ("a", "b") and N !in (1, 2.5, -3) | take 5', tables)
     enforce_kql_scope('SigninLogs | where X has_any ("a", "b")', tables)
+
+
+def test_vuln19_kql_guard_rejects_graph_operators():
+    """VULN-19: `make-graph ... with <OtherTable> on Id` and `graph("name")` read other data."""
+    tables = {"SigninLogs", "SecurityAlert"}
+    bad = [
+        'SigninLogs | make-graph UserId --> AppId with AuditLogs on Id | graph-match (a)-->(b) project a',
+        'SigninLogs | make-graph A --> B with SecurityEvent on Id, AuditLogs on Id | graph-to-table nodes',
+        'SigninLogs | take 1 | graph("PersistedGraph")',
+    ]
+    for q in bad:
+        assert _raises(lambda q=q: enforce_kql_scope(q, tables), ConnectorQueryScopeError), q
+    enforce_kql_scope('SigninLogs | where UserPrincipalName == "graph" | take 5', tables)
+
+
+def test_vuln20_lql_guard_rejects_match_correlate_and_saved_searches():
+    """VULN-20: match(file=...) reads lookup files (lookup() was already blocked), correlate()
+    combines sub-queries, and $name() runs a saved search the guard cannot inspect."""
+    bad = [
+        'event_simpleName=ProcessRollup2 | match(file="secrets.csv", field=UserName, strict=false)',
+        '$"other saved"() | head(1)',
+        '$myq()',
+        'x=1 | $ns:fn (a=1)',
+        'correlate(a: {x=1}, b: {y=2})',
+    ]
+    for q in bad:
+        assert _raises(lambda q=q: enforce_lql_scope(q), ConnectorQueryScopeError), q
+    enforce_lql_scope('event_simpleName=ProcessRollup2 | CommandLine=/powershell$/ | head(10)')
+    enforce_lql_scope('UserName="$match()" | head(1)')
+
+
+def test_vuln21_sigma_yaml_escapes_control_characters():
+    """VULN-21: raw control characters in an untrusted title made the Sigma YAML unparseable
+    (NUL, ESC) or silently changed the value (CR, NEL folded to spaces)."""
+    from backends.sigma import SigmaBackend
+    try:
+        import yaml
+    except ImportError:          # PyYAML is not a dependency; the raw-character check still runs
+        yaml = None
+
+    for name in ("A\x00B", "A\x1b[31mB", "A\rlevel: critical", "A\x85B", "A B", "A\x7fB", 'q"\\\n\t'):
+        d = IRDetection(name=name, description=name, conditions=IRConditionGroup(
+            Logic.OR, [IRCondition("network.dst_ip", Operator.EQUALS, "8.8.8.8")]))
+        text = SigmaBackend().render(d)[0].query_text
+        assert not any(c in text for c in "\x00\x1b\r\x85 \x7f"), repr(name)
+        if yaml is None:
+            continue
+        doc = yaml.safe_load(text)
+        assert doc["title"] == name and doc["description"] == name and doc["level"] == "medium", repr(name)
+
+
+def test_vuln22_url_fetch_has_total_deadline():
+    """VULN-22: a server dripping one byte per read-timeout kept the fetch running indefinitely."""
+    import time
+    import urllib.request
+    from report_parser import url_fetcher as uf
+
+    class _Drip:
+        headers = {"Content-Type": "text/plain"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):          # a blocking read that would eventually return (old code path)
+            time.sleep(1.0)
+            return b"a" * 10
+
+        def read1(self, n=-1):         # what has arrived so far: one byte
+            time.sleep(0.02)
+            return b"a"
+
+    class _Opener:
+        def open(self, req, timeout=None):
+            return _Drip()
+
+    saved = (uf.is_safe_url, urllib.request.build_opener, getattr(uf, "TOTAL_DOWNLOAD_DEADLINE_SECONDS", None))
+    uf.is_safe_url = lambda url, resolver=None: (True, "ok")
+    urllib.request.build_opener = lambda *a, **k: _Opener()
+    uf.TOTAL_DOWNLOAD_DEADLINE_SECONDS = 0.3
+    try:
+        t0 = time.monotonic()
+        assert _raises(lambda: uf.fetch_report_url("https://drip.example.org/r"), uf.UnsafeUrlError)
+        assert time.monotonic() - t0 < 5
+    finally:
+        uf.is_safe_url, urllib.request.build_opener, dl = saved
+        if dl is not None:
+            uf.TOTAL_DOWNLOAD_DEADLINE_SECONDS = dl
