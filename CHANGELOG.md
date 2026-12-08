@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.4 - 2026-12-08
+Security release (weekly review). See SECURITY.md, "1.2.4".
+- Fixed VULN-19: the connector KQL guard accepted graph operators; `make-graph ... with <OtherTable> on Id` and `graph("name")` read tables or persisted graphs outside the allow-list. The word `graph` is now forbidden.
+- Fixed VULN-20: the LogScale guard blocked `lookup()` but not its current name `match()` (reads lookup files, also from other views), `correlate()`, or `$name()` saved-search calls whose body the guard cannot see. All three are now rejected.
+- Fixed VULN-21 (Low): the Sigma YAML emitter left C0/C1 control characters, DEL, CR, NEL, U+2028/2029 and BOM raw inside quoted strings; an untrusted title with NUL/ESC made the rule unparseable and CR/NEL silently changed it. They are now escaped (`\xNN`/`\uNNNN`).
+- Fixed VULN-22 (Low): `report --url` had only a per-read timeout, so a server dripping one byte per period kept the download running indefinitely. A 120 s total download deadline now applies.
+- Added a regression test for each. No behaviour change for generated queries or well-formed input.
+
 ## 1.2.3 - 2026-12-01
 Security release (weekly review). See SECURITY.md, "1.2.3".
 - Fixed VULN-18: the connector KQL guard accepted a tabular operand in `in (...)`/`has_any (...)` and `workspace()`/`adx()`/`app()`/`resource()`/`arg()` sources, which could read other tables or workspaces. Set-operator arguments must now be literals only.

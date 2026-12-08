@@ -24,6 +24,9 @@ _KQL_FORBIDDEN_WORDS = {
     "ingestion", "ingest", "plugin", "parse_json_external", "http_request", "http_request_post",
     # cross-workspace / cross-cluster / Resource Graph sources (usable as a tabular operand)
     "workspace", "app", "resource", "adx", "arg",
+    # graph semantics: `make-graph ... with <OtherTable> on Id` takes tabular node sources and
+    # `graph("name")` reads a persisted graph; every graph operator contains the word `graph`
+    "graph",
 }
 # Set-membership operators accept a TABULAR expression on the right, so `in (OtherTable | ...)`
 # reads other tables. Their argument list must therefore be literals only.
@@ -32,7 +35,12 @@ _KQL_LITERAL_LIST = re.compile(r'^[\s,]*(?:(?:""|-?\d+(?:\.\d+)?)[\s,]*)*$')
 _LQL_FORBIDDEN_WORDS = {
     "join", "selfjoin", "selfjoinfilter", "defineTable".lower(), "readfile", "createevents",
     "repo", "view", "writejson", "ingest", "lookup", "hash_index",
+    # match() is the current name of lookup(): it reads lookup files (also from other views);
+    # correlate() combines several sub-queries
+    "match", "correlate",
 }
+# `$name()` / `$"name"()` runs a saved search, whose body the guard never sees.
+_LQL_SAVED_QUERY_CALL = re.compile(r'\$\s*(?:""|[A-Za-z_][A-Za-z0-9_:.\-]*)\s*\(')
 
 
 def _strip_literals(query: str, *, kql: bool) -> str:
@@ -156,3 +164,5 @@ def enforce_lql_scope(query: str) -> None:
     bad = {w.lstrip("#") for w in words} & _LQL_FORBIDDEN_WORDS
     if bad:
         raise ConnectorQueryScopeError(f"query uses a disallowed LogScale construct: {sorted(bad)}")
+    if _LQL_SAVED_QUERY_CALL.search(body):
+        raise ConnectorQueryScopeError("saved-search calls ($name()) are not allowed")
