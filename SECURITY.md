@@ -1,5 +1,22 @@
 # Security notes - Hunt Console
 
+## 1.2.5 (2026-12-15): weekly review
+
+Scope: the 1.2.4 tree; this week's focus was the Markdown hunt package, the shared query sanitiser, the PCAP decoder and sandbox, the URL fetcher and the MCP protocol/sandbox modules (read line by line, no issue found in the last four).
+
+| ID | Severity | Where | Problem (reproduction on 1.2.4) | Fix |
+|----|----------|-------|------|-----|
+| VULN-23 | Low | `explanation/schema.py` | A user-supplied ATT&CK bundle with technique name `<img src=x onerror=alert(1)>`, description `[click](javascript:alert(1)) ![x](http://a/b.png)` plus a code fence and `# H1` was written verbatim into the Markdown hunt package (`QueryExplanation.to_markdown`): raw HTML, links, images, fences and headings all survived. Reproduced with a script on 1.2.4. Needs a hostile bundle file; the bundle is operator-supplied. | Technique name, tactic and description go through `md_escape` (length-bounded, single line). |
+| VULN-24 | Low | `backends/base.py` | `sanitize_value` removed query metacharacters and CR/LF but passed NUL, ESC, VT, FF, DEL, NEL, U+2028/2029 and BOM into KQL/SPL text (reproduced). No quote breakout; such characters truncate or split queries in downstream tools and logs. | Control characters, line/paragraph separators and BOM are stripped; tab becomes a space. |
+
+Regression tests: `test_vuln23_*`, `test_vuln24_*` (both fail on 1.2.4). Full suite: 236 passed.
+
+Dependencies: requests only CVE-2026-25645 (known; floor 2.33.0; Ubuntu USN-8825-1 confirms that id only). No msal CVE confirmed (Fedora updates name no id; Snyk detail not shown). MCP advisories read (CVE-2026-116686, Red Hat: MCP client schema resolver fetching external/local references) affect MCP clients talking to untrusted servers; this server is stdio, a server only, and never resolves schema references: not applicable. NVD pages could not be rendered. cisa.gov was not fetched; the govdelivery bulletin of 2026-11-27 (GeoServer x2, Drupal) was read.
+
+Not covered / unconfirmed: with HTTPS_PROXY set the pinned HTTPS handler connects to the proxy host directly rather than tunnelling; it fails closed for private proxies, so no bypass found (functionality only). The report text `Validation errors:` line in the hunt package is not escaped (values are backend column names, not external input). bandit/pip-audit were not run (no package index). Windows installer and live tenants not tested.
+
+---
+
 ## 1.2.4 (2026-12-08): weekly review
 
 Scope: the 1.2.3 tree; focus on the areas last week listed as not covered: the LogScale guard, graph/tabular forms in the KQL guard, control characters in Sigma output, the URL fetcher's download time, plus a lighter pass over MCP path confinement, the GUI storage/sinks and the Linux installer. Each finding was reproduced with a script on 1.2.3 before it was fixed, and each new regression test fails on 1.2.3 and passes on 1.2.4.

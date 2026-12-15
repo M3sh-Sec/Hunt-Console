@@ -26,6 +26,9 @@ from ir.schema import IRDetection
 # command-line fragments) all pass through this fine; anything that doesn't
 # is a signal the value needs closer inspection, not silent pass-through.
 _DISALLOWED_CHARS = re.compile(r'["\'`;|<>{}\\]')
+# Control characters (NUL, ESC, VT, FF, DEL, C1 incl. NEL), Unicode line/paragraph separators and BOM:
+# they truncate or split queries in downstream tools and logs. Whitespace controls become a space.
+_CONTROL_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]")
 
 
 class QueryValidationError(Exception):
@@ -51,8 +54,8 @@ def sanitize_value(value: Any) -> str:
     """
     text = str(value)
     stripped = _DISALLOWED_CHARS.sub("", text)
-    stripped = stripped.replace("\n", " ").replace("\r", " ")
-    return stripped
+    stripped = stripped.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    return _CONTROL_CHARS.sub("", stripped)
 
 
 @dataclass
