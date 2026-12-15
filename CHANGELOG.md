@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.5 - 2026-12-15
+Security release (weekly review). See SECURITY.md, "1.2.5".
+- Fixed VULN-23 (Low): ATT&CK bundle technique name, tactic and description were written unescaped into the Markdown hunt package (HTML, links, images, fences, headings). They now go through `md_escape`.
+- Fixed VULN-24 (Low): `sanitize_value` let control characters (NUL, ESC, VT, FF, DEL, NEL, U+2028/2029, BOM) into generated queries. They are now stripped.
+- Added a regression test for each. No change for well-formed input.
+
 ## 1.2.4 - 2026-12-08
 Security release (weekly review). See SECURITY.md, "1.2.4".
 - Fixed VULN-19: the connector KQL guard accepted graph operators; `make-graph ... with <OtherTable> on Id` and `graph("name")` read tables or persisted graphs outside the allow-list. The word `graph` is now forbidden.

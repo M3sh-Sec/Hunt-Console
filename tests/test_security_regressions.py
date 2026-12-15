@@ -404,3 +404,25 @@ def test_vuln22_url_fetch_has_total_deadline():
         uf.is_safe_url, urllib.request.build_opener, dl = saved
         if dl is not None:
             uf.TOTAL_DOWNLOAD_DEADLINE_SECONDS = dl
+
+
+def test_vuln23_markdown_escapes_attack_bundle_text():
+    """VULN-23: ATT&CK bundle name/tactic/description reached the Markdown hunt package unescaped
+    (raw HTML, javascript: links, images, code fences, headings)."""
+    from explanation.schema import MitreContext, QueryExplanation
+
+    evil = "<img src=x onerror=alert(1)> [c](javascript:alert(1)) ![i](http://a/b.png)\n```\n# H1"
+    md = QueryExplanation(platform="p", dialect="kql", table_or_index="t",
+                          mitre_context=[MitreContext("T1059", evil, evil, evil)]).to_markdown()
+    assert "<img" not in md and "<script" not in md
+    assert "](javascript:" not in md.replace("\\]", "") and "![" not in md.replace("\\!", "")
+    assert "```" not in md.replace("\\`", "") and "\n# H1" not in md
+
+
+def test_vuln24_sanitize_value_strips_control_characters():
+    """VULN-24: NUL, ESC, VT, FF, DEL, NEL and U+2028/2029 passed through sanitize_value into queries."""
+    from backends.base import sanitize_value
+
+    out = sanitize_value("a\x00b\x0bc\x0cd\x85e f g\x1bh\x7fi﻿j\tk")
+    assert out == "abcdefghij k", repr(out)
+    assert sanitize_value("evil.example.com") == "evil.example.com"

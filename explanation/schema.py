@@ -82,7 +82,10 @@ class QueryExplanation:
         if self.mitre_context:
             lines.append("**MITRE ATT&CK context:**")
             for m in self.mitre_context:
-                lines.append(f"- `{m.technique_id}` {m.technique_name} ({m.tactic}) — {m.short_description}")
+                # Name, tactic and description come from a user-supplied ATT&CK bundle: untrusted text.
+                lines.append(f"- `{md_escape(m.technique_id, limit=20).replace(chr(92), '')}` "
+                             f"{md_escape(m.technique_name, limit=200)} ({md_escape(m.tactic, limit=80)}) — "
+                             f"{md_escape(m.short_description, limit=400).replace(chr(10), ' ')}")
             lines.append("")
         if self.data_source_requirements:
             lines.append("**Data source requirements:**")
