@@ -1,5 +1,27 @@
 # Security notes - Hunt Console
 
+## 1.2.6 (2026-12-22): weekly review
+
+Scope: the 1.2.5 tree; focus on the DOCX/HTML loaders (last reviewed only for size), plus bandit and pip-audit, which could be installed this week. Each finding was reproduced with a script on 1.2.5 and each new regression test fails on 1.2.5 and passes on 1.2.6.
+
+| ID | Severity | Where | Problem (reproduction on 1.2.5) | Fix |
+|----|----------|-------|------|-----|
+| VULN-25 | Medium | `report_parser/format_loaders.py` | `load_text_from_docx` ran `para.iter(w:t)` for every `<w:p>`, including nested ones, so cost is depth x size. A DOCX of 887 bytes with 40,000 nested paragraphs took 11.5 s (5,000: 0.15 s; 10,000: 0.59 s; 20,000: 2.8 s; x4 per doubling); 200,000 levels did not finish in 60 s. CLI `report` has no timeout; the MCP worker's 60 s timeout bounds it there (availability only). | Element nesting deeper than 100 levels is refused with `ReportLoadError` (checked in one linear pass). Real documents nest paragraphs only through text boxes. |
+| VULN-26 | Low | `report_parser/format_loaders.py` | A DOCX whose `word/document.xml` used an unsupported compression method, was encrypted, or had a bad CRC raised `NotImplementedError`, `RuntimeError`, `BadZipFile`; an oversize entry raised a bare `ValueError` (traceback in the CLI). Availability only. | These are caught and raised as `ReportLoadError`. |
+
+Regression tests: `test_vuln25_*`, `test_vuln26_*`. Full suite: 238 passed (pytest).
+
+Tools: `pip-audit` on the project's declared dependencies (`requests>=2.33.0`, `msal>=1.28`): no known vulnerabilities. `pip-audit` on the whole audit environment lists pypdf 6.17.0 and soupsieve 2.9.2 advisories; Hunt Console does not import either (its PDF parser is built in), so not applicable. `bandit` (1.9.4): the only Medium/High items in shipped code are B314 on the DOCX `ElementTree.fromstring` (reviewed: Python's expat refused an entity-amplification DOCX with "limit on input amplification factor"; input is size-capped; now also depth-capped) and B108 in `mcp_server/paths.py` (a deny-list of system directories, not a temp-file use). Other findings are asserts in tests.
+
+Advisories: requests only CVE-2026-25645 (known; floor 2.33.0). MCP: CVE-2026-116686 listed in search results (client-side schema resolution; not applicable to this stdio server, as noted last week); other MCP ids in results (CVE-2026-52869, -59950, CVE-2025-66416) not opened this week. CISA KEV bulletins of 2026-12-15 (VMware vCenter CVE-2026-123903, ONLYOFFICE Workspace CVE-2026-142119) and 2026-12-16 (22 entries, incl. Cisco ASA/FTD, FortiWeb, SAP NetWeaver, Veeam, F5, Next.js, Windows) were read via the CISA govdelivery bulletins (cisa.gov itself not fetched); none concern this tool's dependencies. Debian's python3.13 tracker lists open issues but carries no dates and descriptions are truncated, so no CPython advisory was confirmed relevant.
+
+Reviewed with no issue found: HTML loader against 500k nested tags, 500k attributes, unclosed comments/scripts and entity floods (all under 1 s).
+
+Not covered / unconfirmed: with `HTTPS_PROXY` set the pinned HTTPS handler connects to the proxy directly (functionality, no bypass found); the `Validation errors:` line of the hunt package is unescaped (values are backend column names); Windows installer, Docker image and live tenants not run.
+
+
+---
+
 ## 1.2.5 (2026-12-15): weekly review
 
 Scope: the 1.2.4 tree; this week's focus was the Markdown hunt package, the shared query sanitiser, the PCAP decoder and sandbox, the URL fetcher and the MCP protocol/sandbox modules (read line by line, no issue found in the last four).

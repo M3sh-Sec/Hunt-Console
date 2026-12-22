@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.6 - 2026-12-22
+Security release (weekly review). See SECURITY.md, "1.2.6".
+- Fixed VULN-25 (Medium): the DOCX loader walked every nested `<w:p>` subtree, so an 887-byte DOCX with 40,000 nested paragraphs took 11.5 s (x4 per doubling; hours for a few MB). `word/document.xml` nesting deeper than 100 levels is now refused.
+- Fixed VULN-26 (Low): a DOCX with an unsupported compression method, an encrypted entry or a bad CRC raised `NotImplementedError`/`RuntimeError`/`BadZipFile` (CLI traceback); an oversize `document.xml` raised a bare `ValueError`. All are now `ReportLoadError`.
+- Added a regression test for each. No change for well-formed documents.
+
 ## 1.2.5 - 2026-12-15
 Security release (weekly review). See SECURITY.md, "1.2.5".
 - Fixed VULN-23 (Low): ATT&CK bundle technique name, tactic and description were written unescaped into the Markdown hunt package (HTML, links, images, fences, headings). They now go through `md_escape`.

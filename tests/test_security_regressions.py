@@ -426,3 +426,50 @@ def test_vuln24_sanitize_value_strips_control_characters():
     out = sanitize_value("a\x00b\x0bc\x0cd\x85e f g\x1bh\x7fi﻿j\tk")
     assert out == "abcdefghij k", repr(out)
     assert sanitize_value("evil.example.com") == "evil.example.com"
+
+
+def _docx_bytes(xml, method=None):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", method if method is not None else zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", xml)
+    return buf.getvalue()
+
+
+def test_vuln25_docx_nested_paragraphs_not_quadratic():
+    """VULN-25: nested <w:p> made the paragraph walk quadratic (887-byte DOCX, 40,000 levels: 11 s)."""
+    import time
+
+    from report_parser.format_loaders import ReportLoadError, load_text_from_docx
+
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    n = 40000
+    xml = f'<w:document xmlns:w="{ns}">' + "<w:p>" * n + "<w:t>x</w:t>" + "</w:p>" * n + "</w:document>"
+    t0 = time.monotonic()
+    assert _raises(lambda: load_text_from_docx(_docx_bytes(xml)), ReportLoadError)
+    assert time.monotonic() - t0 < 3
+    ok = f'<w:document xmlns:w="{ns}"><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:document>'
+    assert load_text_from_docx(_docx_bytes(ok)) == "hello"
+
+
+def test_vuln26_malformed_docx_raises_report_load_error():
+    """VULN-26: unsupported compression, encrypted entry and bad CRC leaked NotImplementedError,
+    RuntimeError and BadZipFile (CLI traceback) instead of ReportLoadError."""
+    import zipfile
+
+    from report_parser.format_loaders import ReportLoadError, load_text_from_docx
+
+    good = _docx_bytes("<a/>", zipfile.ZIP_STORED)
+    comp = bytearray(good)
+    i = comp.find(b"PK\x01\x02")
+    comp[8:10] = (99).to_bytes(2, "little")
+    comp[i + 10:i + 12] = (99).to_bytes(2, "little")
+    enc = bytearray(good)
+    enc[6] |= 1
+    enc[i + 8] |= 1
+    crc = bytearray(good)
+    crc[crc.find(b"<a/>") + 1] = ord("b")
+    for blob in (comp, enc, crc):
+        assert _raises(lambda b=bytes(blob): load_text_from_docx(b), ReportLoadError)

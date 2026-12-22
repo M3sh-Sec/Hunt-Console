@@ -36,6 +36,7 @@ from xml.etree import ElementTree
 MAX_DOCUMENT_LEN = 50 * 1024 * 1024      # 50 MiB raw file
 MAX_ZIP_ENTRIES = 2000                    # zip-bomb guard for DOCX
 MAX_ZIP_UNCOMPRESSED_TOTAL = 200 * 1024 * 1024  # 200 MiB decompressed, total
+MAX_DOCX_XML_DEPTH = 100                  # element nesting limit for word/document.xml
 MAX_PDF_STREAM_DECOMPRESSED = 20 * 1024 * 1024  # 20 MiB per decompressed PDF stream
 MAX_PDF_TOTAL_DECOMPRESSED = 64 * 1024 * 1024   # 64 MiB decompressed across ALL streams of one PDF
 MAX_PDF_TOTAL_TEXT = 16 * 1024 * 1024           # 16 MiB of extracted text across all streams
@@ -123,9 +124,12 @@ def load_text_from_docx(data: bytes) -> str:
         with zf.open("word/document.xml") as _fh:
             document_xml = _fh.read(MAX_ZIP_UNCOMPRESSED_TOTAL + 1)
         if len(document_xml) > MAX_ZIP_UNCOMPRESSED_TOTAL:
-            raise ValueError("word/document.xml exceeds the decompressed size limit (possible zip bomb)")
+            raise ReportLoadError("word/document.xml exceeds the decompressed size limit (possible zip bomb)")
     except KeyError as exc:
         raise ReportLoadError("not a valid DOCX — missing word/document.xml") from exc
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError, EOFError, zlib.error) as exc:
+        # Bad CRC, unsupported compression method, encrypted entry, truncated stream.
+        raise ReportLoadError(f"could not read word/document.xml from the DOCX: {exc}") from exc
 
     try:
         # xml.etree.ElementTree does not resolve external entities by default
@@ -136,6 +140,16 @@ def load_text_from_docx(data: bytes) -> str:
         root = ElementTree.fromstring(document_xml)
     except ElementTree.ParseError as exc:
         raise ReportLoadError(f"failed to parse word/document.xml: {exc}") from exc
+
+    # Paragraph text is collected by walking each paragraph's subtree, so nested <w:p> elements cost
+    # (depth x size). A few hundred bytes of nesting made this quadratic (VULN-25). Real documents
+    # nest paragraphs only through text boxes, a handful of levels deep.
+    stack = [(root, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > MAX_DOCX_XML_DEPTH:
+            raise ReportLoadError(f"word/document.xml is nested more than {MAX_DOCX_XML_DEPTH} levels deep")
+        stack.extend((child, depth + 1) for child in node)
 
     paragraphs: list[str] = []
     for para in root.iter(f"{_DOCX_WORD_NS}p"):
