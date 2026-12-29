@@ -59,6 +59,8 @@ def parse_stix_bundle(text: str) -> tuple[list[ManualIndicator], list[str]]:
 
     try:
         data = json.loads(text)
+    except RecursionError:
+        raise ManualInputParseError("invalid JSON in STIX bundle: nesting too deep") from None
     except json.JSONDecodeError as exc:
         raise ManualInputParseError(f"invalid JSON in STIX bundle: {exc}") from exc
 

@@ -23,6 +23,8 @@ def parse_json(text: str) -> tuple[list[ManualIndicator], list[str]]:
 
     try:
         data = json.loads(text)
+    except RecursionError:
+        raise ManualInputParseError("invalid JSON: nesting too deep") from None
     except json.JSONDecodeError as exc:
         raise ManualInputParseError(f"invalid JSON: {exc}") from exc
 

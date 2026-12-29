@@ -63,7 +63,10 @@ def parse_kev_json_text(text: str) -> dict[str, KevEntry]:
     """Same as load_kev_json() but for catalog text the caller has already read (and size-checked)."""
     if len(text) > MAX_KEV_BYTES:
         raise ValueError("KEV file exceeds size limit")
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+    except RecursionError:
+        raise ValueError("KEV file is nested too deeply") from None
     vulns = data.get("vulnerabilities") if isinstance(data, dict) else None
     if not isinstance(vulns, list):
         raise ValueError("not a CISA KEV catalog: missing 'vulnerabilities' list")

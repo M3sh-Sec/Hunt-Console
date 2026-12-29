@@ -473,3 +473,32 @@ def test_vuln26_malformed_docx_raises_report_load_error():
     crc[crc.find(b"<a/>") + 1] = ord("b")
     for blob in (comp, enc, crc):
         assert _raises(lambda b=bytes(blob): load_text_from_docx(b), ReportLoadError)
+
+
+def test_vuln27_deeply_nested_json_is_a_handled_error():
+    """VULN-27: json.loads raises RecursionError (not ValueError) on deeply nested input; the KEV, STIX,
+    manual-JSON, ATT&CK-bundle and Sentinel-entities parsers let it escape (CLI traceback, MCP job crash)."""
+    import tempfile
+
+    from connectors.sentinel import SentinelConnector
+    from cve_hunt.kev import parse_kev_json_text
+    from explanation.attck_bundle import AttckBundleLoadError, load_attck_bundle_from_file
+    from manual_input.json_parser import parse_json
+    from manual_input.stix_parser import ManualInputParseError, parse_stix_bundle
+
+    deep = "[" * 100000 + "]" * 100000
+    assert _raises(lambda: parse_kev_json_text('{"vulnerabilities":' + deep + "}"), ValueError)
+    assert _raises(lambda: parse_json(deep), ManualInputParseError)
+    assert _raises(lambda: parse_stix_bundle('{"type":"bundle","objects":' + deep + "}"), ManualInputParseError)
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "b.json")
+        with open(p, "w") as f:
+            f.write(deep)
+        assert _raises(lambda: load_attck_bundle_from_file(p), AttckBundleLoadError)
+        q = os.path.join(d, "bad.json")
+        with open(q, "wb") as f:
+            f.write(b'{"objects":["\xff"]}')
+        assert _raises(lambda: load_attck_bundle_from_file(q), AttckBundleLoadError)
+    c = SentinelConnector.__new__(SentinelConnector)
+    alert = c._row_to_alert({"Entities": deep, "AlertName": "x", "SystemAlertId": "a1"})
+    assert alert is not None
