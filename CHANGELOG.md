@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.7 - 2026-12-29
+Security release (weekly review). See SECURITY.md, "1.2.7".
+- Fixed VULN-27 (Low): deeply nested JSON (about 100,000 levels, a few hundred KB) raised an uncaught `RecursionError` in the KEV loader, the STIX and manual-JSON parsers and the ATT&CK bundle loader (CLI traceback; MCP `cve` job error), and in the Sentinel `Entities` column parser. All now report a normal input error (or, for `Entities`, treat the column as empty). A non-UTF-8 ATT&CK bundle file now raises `AttckBundleLoadError` instead of `UnicodeDecodeError`.
+- Added a regression test. No change for well-formed input.
+
 ## 1.2.6 - 2026-12-22
 Security release (weekly review). See SECURITY.md, "1.2.6".
 - Fixed VULN-25 (Medium): the DOCX loader walked every nested `<w:p>` subtree, so an 887-byte DOCX with 40,000 nested paragraphs took 11.5 s (x4 per doubling; hours for a few MB). `word/document.xml` nesting deeper than 100 levels is now refused.

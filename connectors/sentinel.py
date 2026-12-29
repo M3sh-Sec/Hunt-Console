@@ -219,7 +219,7 @@ class SentinelConnector(BaseConnector):
         entities_raw = row.get("Entities", "[]")
         try:
             entities_parsed = _json.loads(entities_raw) if isinstance(entities_raw, str) else entities_raw
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             entities_parsed = []
 
         entities: list[NormalizedEntity] = []

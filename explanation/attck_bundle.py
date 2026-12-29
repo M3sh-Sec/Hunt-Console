@@ -135,6 +135,10 @@ def load_attck_bundle_from_file(path) -> tuple[dict[str, TechniqueInfo], list[st
     try:
         with file_path.open("r", encoding="utf-8") as f:
             bundle = json.load(f)
+    except RecursionError:
+        raise AttckBundleLoadError("invalid JSON in bundle file: nesting too deep") from None
+    except UnicodeDecodeError:
+        raise AttckBundleLoadError("bundle file is not valid UTF-8") from None
     except json.JSONDecodeError as exc:
         raise AttckBundleLoadError(f"invalid JSON in bundle file: {exc}") from exc
 

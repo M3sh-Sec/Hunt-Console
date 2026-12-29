@@ -1,5 +1,23 @@
 # Security notes - Hunt Console
 
+## 1.2.7 (2026-12-29): weekly review
+
+Scope: the 1.2.6 tree; focus on JSON parsing of untrusted files (KEV, STIX, manual input, ATT&CK bundle, SIEM entity columns), the URL fetcher and the query guard. The finding was reproduced with scripts on 1.2.6; the regression test fails on 1.2.6 and passes on 1.2.7.
+
+| ID | Severity | Where | Problem (reproduction on 1.2.6) | Fix |
+|----|----------|-------|------|-----|
+| VULN-27 | Low | `cve_hunt/kev.py`, `manual_input/json_parser.py`, `manual_input/stix_parser.py`, `explanation/attck_bundle.py`, `connectors/sentinel.py` | `json.loads` raises `RecursionError` (not `ValueError`) on deeply nested input and none of these callers caught it. `{"vulnerabilities": [[[...]]]}` with 100,000 levels: CLI `cve --kev` printed a traceback; the MCP `cve` job raised `RecursionError`; the same shape crashed `parse_json`, `parse_stix_bundle`, `load_attck_bundle_from_file` and a Sentinel row whose `Entities` column held it. A non-UTF-8 ATT&CK bundle raised `UnicodeDecodeError`. Availability only (no memory growth; fails fast). | `RecursionError` is converted to each module's normal input error (`ValueError`, `ManualInputParseError`, `AttckBundleLoadError`); Sentinel treats the column as empty; bundle files that are not UTF-8 raise `AttckBundleLoadError`. |
+
+Regression test: `test_vuln27_*`. Full suite: 239 passed (pytest).
+
+Tools: `pip-audit` on `requests` and `msal`: no known vulnerabilities. `bandit` (excluding tests and B101): same items as last week (B314 DOCX ElementTree, reviewed; B108 `mcp_server/paths.py` deny-list; B311 backoff jitter; subprocess use in the build script only).
+
+Advisories: searches (standard mode) returned only CVE-2026-25645 for requests (known; floor 2.33.0); the MCP results (CVE-2026-116686 and others) were not opened, and the ones already assessed are client-side or unrelated to this stdio server. CISA KEV: cisa.gov was not fetched; govdelivery bulletin titles only. Nothing found that concerns this tool's dependencies. No CPython advisory was confirmed relevant (tracker pages list entries without enough detail; not verified individually).
+
+Resolved from last week's "unconfirmed": with `HTTPS_PROXY` set, `fetch_report_url` fails (connection error); the pinned handler connects to the proxy address after the same private-address check and does not issue a CONNECT, so the SSRF check cannot be bypassed that way, and report fetching through a proxy is simply unsupported. The `Validation errors:` line in the hunt package prints a Python list of strings built from regex-matched identifiers (`[A-Za-z0-9_.-]`) and internal table names, so it cannot carry Markdown or HTML from input; not a vulnerability.
+
+Not covered / unconfirmed this week: the KQL guard was read but not fuzzed against `partition`/`fork`/`mv-apply` sub-queries with their own source (no Kusto engine available to confirm what a tenant would accept); the Windows installer was not run.
+
 ## 1.2.6 (2026-12-22): weekly review
 
 Scope: the 1.2.5 tree; focus on the DOCX/HTML loaders (last reviewed only for size), plus bandit and pip-audit, which could be installed this week. Each finding was reproduced with a script on 1.2.5 and each new regression test fails on 1.2.5 and passes on 1.2.6.
